@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Projeções Multi-ano — EcoAgro</title>
+  <style>
+    :root{--primary:#2d6a4f;--secondary:#52b788;--muted:#495057;--surface:#fff}
+    body{font-family:Segoe UI,Arial,Helvetica,sans-serif;margin:0;background:#f6fbf7;color:var(--muted)}
+    .container{max-width:1100px;margin:2rem auto;padding:1rem}
+    header{display:flex;align-items:center;gap:1rem}
+    h1{margin:0;color:var(--primary)}
+    .panel{display:grid;grid-template-columns:360px 1fr;gap:1rem;margin-top:1rem}
+    .card{background:var(--surface);padding:1rem;border-radius:12px;box-shadow:0 12px 30px rgba(15,37,27,0.06)}
+    label{display:block;font-weight:700;margin:0.6rem 0 0.25rem}
+    select,input[type=number],input[type=range]{width:100%;padding:0.6rem;border-radius:8px;border:1px solid #e2efe6}
+    .actions{display:flex;gap:0.6rem;margin-top:0.8rem}
+    .btn{background:var(--primary);color:white;padding:0.7rem 1rem;border-radius:10px;border:0;cursor:pointer;font-weight:700}
+    .btn.alt{background:#fff;color:var(--primary);border:1px solid rgba(45,106,79,0.08)}
+    .results{display:grid;gap:0.75rem}
+    table{width:100%;border-collapse:collapse}
+    th,td{padding:0.5rem;border-bottom:1px solid #eef5ee;text-align:left}
+    .badge{display:inline-block;padding:0.35rem 0.6rem;border-radius:999px;background:#e9f6ed;color:var(--primary);font-weight:700}
+    @media(max-width:900px){.panel{grid-template-columns:1fr}.card{margin-bottom:1rem}}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Testar rendimento ao longo dos anos</h1>
+        <p style="margin:0.25rem 0 0;color:#6b6b6b">Simule 1–20 anos de produção para diferentes modelos de agronegócio.</p>
+      </div>
+    </header>
+
+    <div class="panel">
+      <div class="card">
+        <label for="negocio">Tipo de agronegócio</label>
+        <select id="negocio">
+          <option value="soja">Soja (grãos)</option>
+          <option value="pecuaria">Pecuária (integração)</option>
+          <option value="fruticultura">Fruticultura (longo prazo)</option>
+          <option value="hortalicas">Hortaliças (alto giro)</option>
+          <option value="cafe">Café (valor agregado)</option>
+        </select>
+
+        <label for="area">Área (ha)</label>
+        <input id="area" type="number" min="0.1" step="0.1" value="10">
+
+        <label for="anos">Horizonte (anos): <span id="anos-label">10</span></label>
+        <input id="anos" type="range" min="1" max="20" value="10">
+
+        <label for="invest">Investimento inicial (R$)</label>
+        <input id="invest" type="number" min="0" step="1000" value="20000">
+
+        <label for="crescimento">Taxa anual média de crescimento da produtividade (%)</label>
+        <input id="crescimento" type="range" min="-5" max="20" value="3">
+        <div style="display:flex;justify-content:space-between;color:#6b6b6b;font-size:0.9rem"><span>−5%</span><span id="cresc-label">3%</span><span>+20%</span></div>
+
+        <label for="volatilidade">Volatilidade de preço (%)</label>
+        <input id="volatilidade" type="range" min="0" max="40" value="12">
+        <div style="display:flex;justify-content:space-between;color:#6b6b6b;font-size:0.9rem"><span>0%</span><span id="vol-label">12%</span><span>40%</span></div>
+
+        <div class="actions">
+          <button id="simular" class="btn">Simular</button>
+          <button id="sortear" class="btn alt">Sortear resultados</button>
+        </div>
+
+        <hr style="margin:1rem 0;border:none;border-top:1px solid #eef5ee">
+        <div style="font-size:0.95rem;color:#555">Dicas rápidas:</div>
+        <ul style="margin:0.4rem 0 0 1rem;color:#555">
+          <li>Ajuste área e investimento para ver payback.</li>
+          <li>Volatilidade aumenta chance de anos ruins.</li>
+          <li>Opções presetadas influenciam rendimento base.</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="results" id="painel-resultados">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <h2 style="margin:0">Resultados</h2>
+            <div id="metrica-sum" class="badge">Aguardando simulação</div>
+          </div>
+
+          <div id="resumo" style="margin-top:0.6rem;color:#444">Selecione parâmetros e clique em <strong>Simular</strong> ou <strong>Sortear resultados</strong>.</div>
+
+          <div id="tabela-container" style="margin-top:0.75rem;overflow:auto;max-height:420px"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const negocioEl = document.getElementById('negocio');
+    const areaEl = document.getElementById('area');
+    const anosEl = document.getElementById('anos');
+    const anosLabel = document.getElementById('anos-label');
+    const investEl = document.getElementById('invest');
+    const crescEl = document.getElementById('crescimento');
+    const crescLabel = document.getElementById('cresc-label');
+    const volEl = document.getElementById('volatilidade');
+    const volLabel = document.getElementById('vol-label');
+    const simularBtn = document.getElementById('simular');
+    const sortearBtn = document.getElementById('sortear');
+    const tabelaContainer = document.getElementById('tabela-container');
+    const resumo = document.getElementById('resumo');
+    const metricaSum = document.getElementById('metrica-sum');
+
+    const presets = {
+      soja: {baseYield: 3000, price: 80, costPerHa: 2000},
+      pecuaria: {baseYield: 800, price: 6, costPerHa: 1500},
+      fruticultura: {baseYield: 25, price: 3000, costPerHa: 4000},
+      hortalicas: {baseYield: 20000, price: 0.5, costPerHa: 6000},
+      cafe: {baseYield: 1200, price: 8, costPerHa: 3000}
+    };
+
+    anosEl.addEventListener('input', () => anosLabel.textContent = anosEl.value);
+    crescEl.addEventListener('input', ()=> crescLabel.textContent = crescEl.value + '%');
+    volEl.addEventListener('input', ()=> volLabel.textContent = volEl.value + '%');
+
+    function rng() { return Math.random(); }
+
+    function gerarSimulacao({seedRandom=false} = {}){
+      const tipo = negocioEl.value;
+      const area = Number(areaEl.value) || 0;
+      const anos = Number(anosEl.value);
+      const investimento = Number(investEl.value)||0;
+      const crescimento = Number(crescEl.value)/100;
+      const volatilidade = Number(volEl.value)/100;
+
+      const preset = presets[tipo];
+      const rows = [];
+      let cumulativeRevenue = 0;
+      let cumulativeProfit = -investimento;
+
+      for(let y=1;y<=anos;y++){
+        const growthNoise = (rng()*2-1) * volatilityFactor(volatilidade);
+        const yearYield = preset.baseYield * Math.pow(1 + crescimento + growthNoise, y);
+        const priceNoise = 1 + ((rng()*2-1) * volatilityFactor(volatilidade));
+        const price = preset.price * priceNoise;
+        const production = yearYield * area;
+        const revenue = production * price;
+        const cost = (preset.costPerHa * area) * (1 + 0.02 * (y-1));
+        const profit = revenue - cost;
+        cumulativeRevenue += revenue;
+        cumulativeProfit += profit;
+        rows.push({year:y,production:Math.round(production),price:price.toFixed(2),revenue:Math.round(revenue),cost:Math.round(cost),profit:Math.round(profit),cumProfit:Math.round(cumulativeProfit)});
+      }
+
+      const avgAnnual = rows.reduce((s,r)=>s + r.profit,0)/anos;
+      const payback = calculatePayback(rows, investimento);
+
+      return {rows,summary:{cumulativeRevenue:Math.round(cumulativeRevenue),cumulativeProfit:Math.round(cumulativeProfit),avgAnnual:Math.round(avgAnnual),payback}};
+    }
+
+    function volatilityFactor(v){ return Math.max(0, v*0.5); }
+
+    function calculatePayback(rows, inv){
+      let cum = -inv;
+      for(const r of rows){ cum += r.profit; if(cum >= 0) return r.year; }
+      return null;
+    }
+
+    function renderResult(sim){
+      metricaSum.textContent = `Lucro acumulado: R$ ${sim.summary.cumulativeProfit.toLocaleString()}`;
+      resumo.innerHTML = `Receita acumulada: <strong>R$ ${sim.summary.cumulativeRevenue.toLocaleString()}</strong>. Média anual: <strong>R$ ${sim.summary.avgAnnual.toLocaleString()}</strong>. Payback: <strong>${sim.summary.payback ?? 'não atingido'}</strong> anos.`;
+
+      const table = document.createElement('table');
+      const thead = document.createElement('thead');
+      thead.innerHTML = '<tr><th>Ano</th><th>Produção</th><th>Preço (R$)</th><th>Receita (R$)</th><th>Custo (R$)</th><th>Lucro (R$)</th><th>Lucro Acumulado (R$)</th></tr>';
+      table.appendChild(thead);
+      const tbody = document.createElement('tbody');
+      sim.rows.forEach(r=>{
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td>${r.year}</td><td>${r.production.toLocaleString()}</td><td>${r.price}</td><td>${r.revenue.toLocaleString()}</td><td>${r.cost.toLocaleString()}</td><td>${r.profit.toLocaleString()}</td><td>${r.cumProfit.toLocaleString()}</td>`;
+        tbody.appendChild(tr);
+      });
+      table.appendChild(tbody);
+
+      tabelaContainer.innerHTML = '';
+      tabelaContainer.appendChild(table);
+
+      const adv = buildAdvantages(sim);
+      const advEl = document.createElement('div');
+      advEl.style.marginTop = '0.8rem';
+      advEl.innerHTML = `<strong>Vantagens:</strong><p style="margin:0.2rem 0">${adv.vantagens.join(', ')}</p><strong>Desvantagens:</strong><p style="margin:0.2rem 0">${adv.desvantagens.join(', ')}</p>`;
+      tabelaContainer.appendChild(advEl);
+    }
+
+    function buildAdvantages(sim){
+      const total = sim.summary.cumulativeProfit;
+      const adv = {vantagens:[],desvantagens:[]};
+      if(total > 100000) adv.vantagens.push('Alto potencial de receita'); else adv.desvantagens.push('Receita limitada para escala atual');
+      if(sim.summary.avgAnnual > 0) adv.vantagens.push('Fluxo operacional positivo'); else adv.desvantagens.push('Fluxo operacional negativo');
+      if(sim.summary.payback && sim.summary.payback <= 5) adv.vantagens.push('Recuperação rápida do investimento');
+      if(sim.rows.some(r=>r.profit < 0)) adv.desvantagens.push('Anos com prejuízo possíveis — considere hedge/seguro');
+      return adv;
+    }
+
+    simularBtn.addEventListener('click', ()=>{
+      const sim = gerarSimulacao();
+      renderResult(sim);
+    });
+
+    sortearBtn.addEventListener('click', ()=>{
+      // sortear: a simulação já possui ruído aleatório; apenas executar várias vezes e escolher uma amostra
+      const tries = 5;
+      const sims = [];
+      for(let i=0;i<tries;i++) sims.push(gerarSimulacao());
+      // escolher a melhor, pior e média
+      sims.sort((a,b)=> b.summary.cumulativeProfit - a.summary.cumulativeProfit);
+      const melhor = sims[0];
+      const pior = sims[sims.length-1];
+      renderResult(melhor);
+      const note = document.createElement('div');
+      note.style.marginTop='0.6rem';
+      note.style.color='#444';
+      note.innerHTML = `<em>Visualizando o cenário sorteado (melhor de ${tries}). Pior cenário: R$ ${pior.summary.cumulativeProfit.toLocaleString()}.</em>`;
+      tabelaContainer.appendChild(note);
+    });
+
+    // Inicialização: exibir labels atuais
+    anosLabel.textContent = anosEl.value;
+    crescLabel.textContent = crescEl.value + '%';
+    volLabel.textContent = volEl.value + '%';
+  </script>
+</body>
+</html>
